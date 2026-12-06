@@ -1,0 +1,113 @@
+diff -ruN a/src/common/menu/menu.cpp b/src/common/menu/menu.cpp
+--- a/src/common/menu/menu.cpp	2026-12-06 15:41:22.281018600 -0600
++++ b/src/common/menu/menu.cpp	2026-12-06 15:41:22.296528400 -0600
+@@ -614,7 +614,25 @@
+ 		return false;
+ 	}
+ 
+-	if (CurrentMenu != nullptr && menuactive != MENU_Off) 
++	// [DOOMProjectBrutality] F2 opens the launcher menu (Return to Game Selection /
++	// Exit Game) from anywhere, including on top of other menus. The launcher sends
++	// F2 when it sees L3+R3 on a controller. Only active when the menu is defined
++	// (pbmenu.pk3 is loaded).
++	if (menuactive != MENU_WaitKey &&
++		((ev->type == EV_KeyDown && ev->data1 == KEY_F2) ||
++		 (ev->type == EV_GUI_Event && ev->subtype == EV_GUI_KeyDown && ev->data1 == GK_F2)))
++	{
++		static const FName launcherMenu("PBL_Menu");
++		if (MenuDescriptors.CheckKey(launcherMenu) != nullptr)
++		{
++			if (CurrentMenu != nullptr) M_ClearMenus();
++			M_StartControlPanel(true);
++			M_SetMenu(launcherMenu, -1);
++			return true;
++		}
++	}
++
++	if (CurrentMenu != nullptr && menuactive != MENU_Off)
+ 	{
+ 		// There are a few input sources we are interested in:
+ 		//
+diff -ruN a/src/common/startscreen/startscreen.cpp b/src/common/startscreen/startscreen.cpp
+--- a/src/common/startscreen/startscreen.cpp	2026-12-06 15:41:22.362648400 -0600
++++ b/src/common/startscreen/startscreen.cpp	2026-12-06 15:41:22.379574000 -0600
+@@ -686,7 +686,8 @@
+ 		// At this point the shader for untextured rendering has not been loaded yet, so we got to clear the screen by rendering a texture with black color.
+ 		DrawTexture(twod, StartupTexture, 0, 0, DTA_VirtualWidthF, StartupTexture->GetDisplayWidth(), DTA_VirtualHeightF, StartupTexture->GetDisplayHeight(), DTA_KeepRatio, true, DTA_Color, PalEntry(255,0,0,0), TAG_END);
+ 
+-		if (HeaderTexture)
++		// PB launcher: a widescreen startup image (wider than 640) fills the screen on its own, without the title strip.
++		if (HeaderTexture && StartupTexture->GetDisplayWidth() <= 640)
+ 		{
+ 			displaywidth = HeaderTexture->GetDisplayWidth();
+ 			displayheight = HeaderTexture->GetDisplayHeight() + StartupTexture->GetDisplayHeight();
+@@ -698,7 +699,17 @@
+ 		{
+ 			displaywidth = StartupTexture->GetDisplayWidth();
+ 			displayheight = StartupTexture->GetDisplayHeight();
+-			DrawTexture(twod, StartupTexture, 0, 0, DTA_VirtualWidthF, displaywidth, DTA_VirtualHeightF, displayheight, TAG_END);
++			if (displaywidth > 640)
++			{
++				// PB launcher: fit a widescreen image to the real screen, keeping its own aspect ratio
++				// (the virtual-screen path below boxes everything into 4:3).
++				double sw = screen->GetWidth(), sh = screen->GetHeight();
++				double s = std::min(sw / displaywidth, sh / displayheight);
++				double dw = displaywidth * s, dh = displayheight * s;
++				DrawTexture(twod, StartupTexture, (sw - dw) / 2, (sh - dh) / 2, DTA_DestWidthF, dw, DTA_DestHeightF, dh, TAG_END);
++			}
++			else
++				DrawTexture(twod, StartupTexture, 0, 0, DTA_VirtualWidthF, displaywidth, DTA_VirtualHeightF, displayheight, TAG_END);
+ 		}
+ 
+ 		twod->End();
+diff -ruN a/src/common/startscreen/startscreen_hexen.cpp b/src/common/startscreen/startscreen_hexen.cpp
+--- a/src/common/startscreen/startscreen_hexen.cpp	2026-12-06 15:41:22.452160000 -0600
++++ b/src/common/startscreen/startscreen_hexen.cpp	2026-12-06 15:41:22.472173600 -0600
+@@ -55,6 +55,7 @@
+ 	FBitmap NotchBits;
+ 	FBitmap NetNotchBits;
+ 	int NotchPos = 0;
++	int OffsetX = 0;	// PB launcher: wider (e.g. 854x480) backgrounds keep the 640 layout centered.
+ 
+ public:
+ 	FHexenStartScreen(int max_progress);
+@@ -99,7 +100,7 @@
+ 	auto iBackground = FImageSource::GetImage(startup_lump, false);
+ 	auto iNetNotchBits = FImageSource::GetImage(netnotch_lump, false);
+ 	auto iNotchBits = FImageSource::GetImage(notch_lump, false);
+-	if (!iBackground || !iNetNotchBits || !iNotchBits || iBackground->GetWidth() != 640 || iBackground->GetHeight() != 480)
++	if (!iBackground || !iNetNotchBits || !iNotchBits || iBackground->GetWidth() < 640 || iBackground->GetHeight() != 480)
+ 	{
+ 		I_Error("Start screen assets missing");
+ 	}
+@@ -107,8 +108,10 @@
+ 	NotchBits = iNotchBits->GetCachedBitmap(nullptr, FImageSource::normal);
+ 	Background = iBackground->GetCachedBitmap(nullptr, FImageSource::normal);
+ 
+-	StartupBitmap.Create(640, 480);
+-	StartupBitmap.Blit(0, 0, Background, 640, 480);
++	int bgw = iBackground->GetWidth();
++	OffsetX = (bgw - 640) / 2;
++	StartupBitmap.Create(bgw, 480);
++	StartupBitmap.Blit(0, 0, Background, bgw, 480);
+ 
+ 	// Fill in the bitmap data. Convert to chunky, because I can't figure out
+ 	// if Windows actually supports planar images or not, despite the presence
+@@ -149,7 +152,7 @@
+ 		{ // Time to draw another notch.
+ 			for (; NotchPos < notch_pos; NotchPos++)
+ 			{
+-				x = ST_PROGRESS_X + NotchBits.GetWidth() * NotchPos;
++				x = OffsetX + ST_PROGRESS_X + NotchBits.GetWidth() * NotchPos;
+ 				y = ST_PROGRESS_Y;
+ 				StartupBitmap.Blit(x, y, NotchBits);
+ 			}
+@@ -182,7 +185,7 @@
+ 
+ 		for (; oldpos < NetCurPos && oldpos < numnotches; ++oldpos)
+ 		{
+-			x = ST_NETPROGRESS_X + NetNotchBits.GetWidth() * oldpos;
++			x = OffsetX + ST_NETPROGRESS_X + NetNotchBits.GetWidth() * oldpos;
+ 			y = ST_NETPROGRESS_Y;
+ 			StartupBitmap.Blit(x, y, NetNotchBits);
+ 		}

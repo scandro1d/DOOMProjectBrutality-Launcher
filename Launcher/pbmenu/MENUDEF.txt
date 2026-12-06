@@ -1,0 +1,36 @@
+OptionMenu "PBL_Menu"
+{
+	Class "PBL_LauncherMenu"
+	PBLCommand "Return to Game Selection", "pbl_return"
+	PBLCommand "Exit Game", "pbl_exit"
+	PBLCommand "Resume", "closemenu"
+}
+
+// Replaces Project Brutality's main menu (same items): drawn by PBL_MainMenu with the
+// current game's logo and the items centered under it.
+ListMenu "MainMenu"
+{
+	Class "PBL_MainMenu"
+	Selector "M_SKULL1", -30, -8
+	TextItem "New Game", "n", "PlayerclassMenu"
+	ifOption(SwapMenu)
+	{
+		TextItem "Load Game", "l", "LoadGameMenu"
+		TextItem "Save Game", "s", "SaveGameMenu"
+		TextItem "Options", "o", "OptionsMenu"
+		TextItem "PB Options", "p", "PBSettings"
+	}
+	else
+	{
+		TextItem "Options", "o", "OptionsMenu"
+		TextItem "Project Brutality", "p", "PBSettings"
+		TextItem "Load Game", "l", "LoadGameMenu"
+		TextItem "Save Game", "s", "SaveGameMenu"
+	}
+	ifOption(ReadThis)
+	{
+		TextItem "Read This!", "r", "ReadThisMenu"
+	}
+	TextItem "Quit Game", "q", "QuitMenu"
+	Size Clean
+}

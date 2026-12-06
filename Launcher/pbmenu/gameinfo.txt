@@ -1,0 +1,5 @@
+STARTUPTITLE = "Project Brutality"
+STARTUPCOLORS = "e60100", "000000"
+STARTUPTYPE = "Hexen"
+NoRandomPlayerClass = True
+DiscordAppID="1197377121773948978"

@@ -1,0 +1,198 @@
+version "4.10"
+
+// Menus for the DOOM: Project Brutality launcher build.
+//  - PBL_LauncherMenu: the F2 / L3+R3 menu (Return to Game Selection / Exit Game / Resume).
+//  - PBL_MainMenu: replaces PB's main menu; shows the current game's logo (PBLGLOGO, from the
+//    per-game logo_<id>.pk3) with the items centered under it.
+// Both use PBL_MenuLayout: logo on top, items in DOOM's menu font left-aligned with each
+// other as a block centered under the logo, DOOM's skull cursor, everything sized to fit.
+
+class PBL_MenuLayout ui
+{
+	Array<double> mRowY, mRowX0, mRowX1;
+	double mRowH;
+
+	void Draw(TextureID logo, Font fnt, int color, Array<String> labels, int selected, int menuTime)
+	{
+		int sw = Screen.GetWidth(), sh = Screen.GetHeight();
+		int n = labels.Size();
+		double fh = fnt.GetHeight();
+		double widest = 1;
+		for (int i = 0; i < n; i++) widest = max(widest, fnt.StringWidth(labels[i]));
+
+		// DOOM-menu size (320x200 scaled), but the item block never takes more than 42% of the
+		// screen height or 60% of its width.
+		double scale = min(sh / 200.0, sh * 0.42 / ((fh + 4) * max(n, 1)));
+		scale = min(scale, sw * 0.6 / widest);
+		mRowH = (fh + 4) * scale;
+		double blockH = mRowH * n;
+		double margin = sh * 0.05, gap = sh * 0.04;
+
+		double y;
+		if (logo.IsValid())
+		{
+			Vector2 ts = TexMan.GetScaledSize(logo);
+			double maxH = min(sh * 0.45, sh - 2 * margin - gap - blockH);
+			double w = min(sw * 0.8, maxH * ts.x / ts.y);
+			double h = w * ts.y / ts.x;
+			y = max(margin, (sh - (h + gap + blockH)) / 2);
+			Screen.DrawTexture(logo, false, (sw - w) / 2, y, DTA_DestWidthF, w, DTA_DestHeightF, h,
+				DTA_LeftOffset, 0, DTA_TopOffset, 0);
+			y += h + gap;
+		}
+		else y = (sh - blockH) / 2;
+
+		double x0 = (sw - widest * scale) / 2;
+		TextureID skull = TexMan.CheckForTexture((menuTime & 8) ? "M_SKULL2" : "M_SKULL1", TexMan.Type_Any);
+
+		mRowY.Clear(); mRowX0.Clear(); mRowX1.Clear();
+		for (int i = 0; i < n; i++)
+		{
+			double w = fnt.StringWidth(labels[i]) * scale;
+			mRowY.Push(y); mRowX0.Push(x0); mRowX1.Push(x0 + w);
+			Screen.DrawText(fnt, color, x0, y, labels[i], DTA_ScaleX, scale, DTA_ScaleY, scale);
+
+			if (i == selected && skull.IsValid())
+			{
+				Vector2 ss = TexMan.GetScaledSize(skull);
+				double sk = fh * scale / ss.y * 1.15;
+				double skw = ss.x * sk, skh = ss.y * sk;
+				Screen.DrawTexture(skull, false, x0 - skw - 8 * scale, y + (fh * scale - skh) / 2,
+					DTA_DestWidthF, skw, DTA_DestHeightF, skh, DTA_LeftOffset, 0, DTA_TopOffset, 0);
+			}
+			y += mRowH;
+		}
+	}
+
+	// Row under the mouse (the skull area to the left of a row counts too), or -1.
+	int Hit(int x, int y)
+	{
+		for (int i = 0; i < mRowY.Size(); i++)
+			if (y >= mRowY[i] && y < mRowY[i] + mRowH && x >= mRowX0[i] - mRowH * 1.5 && x < mRowX1[i]) return i;
+		return -1;
+	}
+}
+
+// ------------------------------------------------------------------ F2 menu
+
+class OptionMenuItemPBLCommand : OptionMenuItemCommand
+{
+	// Drawn by PBL_LauncherMenu instead.
+	override int Draw(OptionMenuDescriptor desc, int y, int indent, bool selected) { return -1; }
+}
+
+class PBL_LauncherMenu : OptionMenu
+{
+	Font mFont;
+	PBL_MenuLayout mLayout;
+
+	override void Init(Menu parent, OptionMenuDescriptor desc)
+	{
+		Super.Init(parent, desc);
+		mFont = Font.GetFont("PBLDoom");
+		if (mFont == null) mFont = BigFont;
+		mLayout = new("PBL_MenuLayout");
+	}
+
+	override void Drawer()
+	{
+		Array<String> labels;
+		for (int i = 0; i < mDesc.mItems.Size(); i++) labels.Push(StringTable.Localize(mDesc.mItems[i].mLabel));
+		TextureID logo = TexMan.CheckForTexture("PBLLOGO", TexMan.Type_Any);
+		mLayout.Draw(logo, mFont, Font.CR_RED, labels, mDesc.mSelectedItem, MenuTime());
+	}
+
+	override bool MouseEvent(int type, int x, int y)
+	{
+		int i = mLayout.Hit(x, y);
+		if (i >= 0)
+		{
+			if (mDesc.mSelectedItem != i)
+			{
+				mDesc.mSelectedItem = i;
+				MenuSound("menu/cursor");
+			}
+			if (type == MOUSE_Release) mDesc.mItems[i].Activate();
+		}
+		return true;
+	}
+}
+
+// ------------------------------------------------------------------ main menu
+
+class PBL_MainMenu : ListMenu
+{
+	PBL_MenuLayout mLayout;
+	Array<int> mItemIndex;	// row -> index into mDesc.mItems
+
+	override void Init(Menu parent, ListMenuDescriptor desc)
+	{
+		Super.Init(parent, desc);
+		mLayout = new("PBL_MenuLayout");
+	}
+
+	override void Drawer()
+	{
+		Array<String> labels;
+		mItemIndex.Clear();
+		int selRow = -1;
+		Font fnt = mDesc.mFont;
+		for (int i = 0; i < mDesc.mItems.Size(); i++)
+		{
+			let ti = ListMenuItemTextItem(mDesc.mItems[i]);
+			if (ti == null || !ti.mEnabled || !ti.Selectable()) continue;
+			if (i == mDesc.mSelectedItem) selRow = labels.Size();
+			labels.Push(StringTable.Localize(ti.mText));
+			mItemIndex.Push(i);
+			if (ti.mFont) fnt = ti.mFont;
+		}
+		if (fnt == null) fnt = BigFont;
+
+		TextureID logo = TexMan.CheckForTexture("PBLGLOGO", TexMan.Type_Any);
+		if (!logo.IsValid()) logo = TexMan.CheckForTexture("M_DOOMPB", TexMan.Type_Any);
+		mLayout.Draw(logo, fnt, mDesc.mFontColor, labels, selRow, MenuTime());
+	}
+
+	override bool MouseEvent(int type, int x, int y)
+	{
+		int row = mLayout.Hit(x, y);
+		if (row >= 0 && row < mItemIndex.Size())
+		{
+			int i = mItemIndex[row];
+			if (mDesc.mSelectedItem != i)
+			{
+				mDesc.mSelectedItem = i;
+				MenuSound("menu/cursor");
+			}
+			if (type == MOUSE_Release && mDesc.mItems[i].Activate()) MenuSound("menu/advance");
+		}
+		return true;
+	}
+}
+
+// ------------------------------------------------------------------ title background
+
+// PB's title map shows TM_BACK as a wall seen by a camera, which crops it. Draw the whole
+// image flat instead, fitted to the screen at its own aspect ratio, fading in with the title
+// map's own light fade.
+class PBL_TitleBackground : EventHandler
+{
+	override void RenderOverlay(RenderEvent e)
+	{
+		if (gamestate != GS_TITLELEVEL) return;
+		TextureID tex = TexMan.CheckForTexture("TM_BACK", TexMan.Type_Any);
+		if (!tex.IsValid()) return;
+
+		double alpha = 1.0;
+		Actor cam = players[consoleplayer].camera;
+		if (cam && cam.CurSector) alpha = clamp(cam.CurSector.lightlevel / 255.0, 0.0, 1.0);
+
+		int sw = Screen.GetWidth(), sh = Screen.GetHeight();
+		Screen.Dim(0, 1.0, 0, 0, sw, sh);
+		Vector2 ts = TexMan.GetScaledSize(tex);
+		double s = min(sw / ts.x, sh / ts.y);
+		double w = ts.x * s, h = ts.y * s;
+		Screen.DrawTexture(tex, false, (sw - w) / 2, (sh - h) / 2, DTA_DestWidthF, w, DTA_DestHeightF, h,
+			DTA_LeftOffset, 0, DTA_TopOffset, 0, DTA_Alpha, alpha);
+	}
+}

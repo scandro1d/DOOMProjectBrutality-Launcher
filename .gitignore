@@ -1,0 +1,18 @@
+# Allowlist: only source, docs and build scripts are tracked.
+# WADs, Project Brutality's .pk3, the GZDoom tree and all build output stay out of git
+# (the game zip is published as a GitHub release instead).
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/docs/
+!/engine/
+!/Launcher/
+
+/Launcher/obj/
+/Launcher/dist/
+*.wad
+*.pk3
+*.exe
+*.zip

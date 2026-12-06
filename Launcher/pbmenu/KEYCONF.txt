@@ -1,0 +1,4 @@
+// The launcher watches the GZDoom log for this marker to know it should show
+// the game selection screen again instead of closing.
+alias pbl_return "echo PBLAUNCHER:RETURN; quit"
+alias pbl_exit "quit"
